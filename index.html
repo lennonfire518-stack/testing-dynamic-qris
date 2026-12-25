@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Testing Karuhun QRIS</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:16px}
+.card{max-width:420px;margin:0 auto 16px;background:#1e293b;border-radius:14px;padding:18px}
+h1{font-size:20px;margin:0 0 12px}
+label{display:block;font-size:13px;margin:10px 0 4px;color:#94a3b8}
+input{width:100%;padding:12px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#fff;font-size:16px}
+button{width:100%;margin-top:12px;padding:12px;border:0;border-radius:8px;background:#22c55e;font-weight:bold;font-size:16px}
+button:disabled{opacity:.5}
+img{width:100%;background:#fff;border-radius:8px;margin-top:10px}
+a{color:#38bdf8}
+pre{white-space:pre-wrap;word-break:break-all;font-size:12px;background:#0f172a;padding:10px;border-radius:8px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Testing Karuhun QRIS</h1>
+  <label>Password testing</label>
+  <input id="pass" type="password">
+  <label>Nominal (Rp)</label>
+  <input id="amount" type="number" value="1000" min="1">
+  <label>Deskripsi</label>
+  <input id="desc" value="Test pembayaran">
+  <label>Provider (boleh kosong, contoh: gopay)</label>
+  <input id="provider">
+  <button id="create">Buat QRIS</button>
+  <button id="account">Cek Akun / API Key</button>
+</div>
+<div class="card hide" id="pay">
+  <h1 id="status">Menunggu pembayaran</h1>
+  <div id="total"></div>
+  <img id="qr" class="hide" alt="QRIS">
+  <p><a id="link" target="_blank" rel="noopener" class="hide">Buka halaman pembayaran</a></p>
+  <button id="check">Cek Status</button>
+</div>
+<div class="card"><label>Respons API</label><pre id="log">-</pre></div>
+<script>
+const $ = id => document.getElementById(id);
+let token = null, timer = null;
+
+async function api(url, body) {
+  try {
+    const r = await fetch(url, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'x-test-password': encodeURIComponent($('pass').value) }, body: body && JSON.stringify(body) });
+    const j = await r.json();
+    $('log').textContent = 'HTTP ' + r.status + '\n' + JSON.stringify(j, null, 2);
+    return r.ok ? j : null;
+  } catch (e) {
+    $('log').textContent = 'Gagal terhubung: ' + e.message;
+    return null;
+  }
+}
+
+$('create').onclick = async () => {
+  $('create').disabled = true;
+  clearInterval(timer);
+  token = null;
+  $('pay').classList.add('hide');
+  const j = await api('/api?action=create', { amount: Number($('amount').value), description: $('desc').value, provider: $('provider').value.trim() });
+  $('create').disabled = false;
+  if (!j || !j.data) return;
+  const d = j.data;
+  token = d.token;
+  $('pay').classList.remove('hide');
+  $('status').textContent = 'Menunggu pembayaran';
+  $('total').textContent = 'Bayar TEPAT Rp ' + Number(d.amount).toLocaleString('id-ID') + ' (kode unik ' + d.unique_code + ')';
+  $('qr').classList.toggle('hide', !d.qris_url);
+  if (d.qris_url) $('qr').src = d.qris_url;
+  $('link').classList.toggle('hide', !d.payment_link);
+  if (d.payment_link) $('link').href = d.payment_link;
+  timer = setInterval(check, 10000);
+};
+
+async function check() {
+  if (!token) return;
+  const j = await api('/api?action=check', { token });
+  if (!j) return;
+  if (j.paid) { $('status').textContent = 'LUNAS ✅'; clearInterval(timer); }
+  else if (j.status === 'expired') { $('status').textContent = 'Kedaluwarsa ❌'; clearInterval(timer); }
+}
+$('check').onclick = check;
+$('account').onclick = () => api('/api?action=account');
+$('qr').onerror = () => $('qr').classList.add('hide');
+</script>
+</body>
+</html>
